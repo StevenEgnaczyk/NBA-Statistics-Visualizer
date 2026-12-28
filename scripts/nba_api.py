@@ -64,13 +64,13 @@ nba_teams_colors = {
 _render_lock = Lock()
 
 
-def load_season():
-    rows = pd.read_csv(Path(__file__).with_name('season.csv'))
+def load_season(filename='season.csv'):
+    rows = pd.read_csv(Path(__file__).with_name(filename))
     for code in ('FG', 'FG3', 'FT'):
         attempts = rows[code + 'A']
         rows[code + '_PCT'] = (100 * rows[code + 'M'] / attempts.where(attempts > 0)).round(1).fillna(0)
     if (set(rows.team) != set(nba_teams_colors) or
-            not rows.groupby('team').size().eq(82).all() or
+            not rows.groupby('team').size().between(82 if filename == 'season.csv' else 1, 82).all() or
             not rows.groupby('game_id').size().eq(2).all() or
             rows.duplicated(['game_id', 'team']).any() or
             rows[list(stat_rename_dict.values())].isna().any().any()):
@@ -80,11 +80,15 @@ def load_season():
 
 
 GAMES = load_season()
+CURRENT = '2026-27'
+SEASONS = {'2025-26': GAMES, CURRENT: load_season('current.csv')}
+AS_OF = SEASONS[CURRENT].game_date.max()
 
 
 @lru_cache(maxsize=32)
-def render_chart(team, team_stat, opponent_stat):
-    games = GAMES[GAMES.team == team]
+def render_chart(team, team_stat, opponent_stat, season=CURRENT):
+    data = SEASONS[season]
+    games = data[data.team == team]
     x = games[stat_rename_dict[team_stat]]
     y = games[stat_rename_dict[opponent_stat] + '_opp']
     wins = games.PTS > games.PTS_opp
@@ -109,7 +113,10 @@ def render_chart(team, team_stat, opponent_stat):
         handles.append(Line2D([], [], linestyle='--', color='#667085', label='Season averages'))
         ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 1.10),
                   ncol=3, frameon=False, fontsize=12)
-        fig.suptitle(f'{team}   |   2025–26 regular season', fontsize=18, fontweight='bold')
+        label = season.replace('-', '–') + ' regular season'
+        if season == CURRENT:
+            label += ' through ' + pd.Timestamp(AS_OF).strftime('%b %d')
+        fig.suptitle(f'{team}   |   {label}', fontsize=16, fontweight='bold')
         ax.set_xlabel(f'{team} — {team_stat}', fontsize=14)
         ax.set_ylabel(f'Opponent — {opponent_stat}', fontsize=14)
         ax.tick_params(labelsize=12)
@@ -122,7 +129,7 @@ def render_chart(team, team_stat, opponent_stat):
         return buf.getvalue()
 
 
-def generate_plot(nba_team, team_stat, opponent_stat):
+def generate_plot(nba_team, team_stat, opponent_stat, season=CURRENT):
     if nba_team == 'LA Clippers':
         nba_team = 'Los Angeles Clippers'
-    return BytesIO(render_chart(nba_team, team_stat, opponent_stat))
+    return BytesIO(render_chart(nba_team, team_stat, opponent_stat, season))
