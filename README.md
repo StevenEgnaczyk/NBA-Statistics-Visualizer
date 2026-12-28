@@ -27,3 +27,16 @@ Which will run the API locally on port 10000. From here you can submit an API re
 ![image](https://github.com/user-attachments/assets/7620334f-393c-4d85-b557-838d6724a161)
 
 
+
+## Chart data
+
+The demo compares team and opponent statistics in all 1,230 games of the
+2025–26 NBA regular season. The source is [ESPN team box scores via hoopR](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_nba_team_boxscores).
+The committed snapshot is loaded once per process. Requests have no external
+API dependency. Percentages are computed from makes and attempts. Larger
+markers indicate repeated games at the same coordinates.
+
+Run `python refresh_season.py` to rebuild from the source, or pass the downloaded
+team_box_2026.csv path as an argument. The importer validates the full season
+before replacing the file. Run `python -m unittest test_backend` and review the
+CSV diff before committing. This is a fixed season, with no scheduled updates.
