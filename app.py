@@ -2,32 +2,44 @@ from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import os
 import logging
-from scripts.nba_api import generate_plot
+from scripts.nba_api import generate_plot, stat_rename_dict, nba_teams_colors
 
 app = Flask(__name__)
-CORS(app, resources={r"/*": {"origins": "*"}})  # Allow all origins. You can restrict this to specific origins.
+CORS(app, resources={r"/*": {"origins": "*"}})
 
-@app.route('/submit', methods=['POST'])
+
+@app.get('/health')
+def health():
+    return jsonify(status="ok")
+
+
+@app.post('/submit')
 def submit():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="A JSON object is required"), 400
+
+    team = payload.get('team')
+    stat1 = payload.get('stat1')
+    stat2 = payload.get('stat2')
+    if team == 'LA Clippers':
+        team = 'Los Angeles Clippers'
+
+    if not all(isinstance(value, str) for value in (team, stat1, stat2)):
+        return jsonify(error="Team, stat1 and stat2 must be strings"), 400
+    if team not in nba_teams_colors or stat1 not in stat_rename_dict or stat2 not in stat_rename_dict:
+        return jsonify(error="Invalid team or statistic"), 400
+
     try:
-        team = request.json.get('team')
-        stat1 = request.json.get('stat1')
-        stat2 = request.json.get('stat2')
-
-        logging.info(f"Received data - Team: {team}, Stat1: {stat1}, Stat2: {stat2}")
-
-        try:
-            result = generate_plot(team, stat1, stat2)
-        except Exception as e:
-            logging.error(f"Error generating plot: {e}")
-            return jsonify(error="Error generating plot"), 500
-
+        result = generate_plot(team, stat1, stat2)
+        if result is None:
+            return jsonify(error="NBA game data is temporarily unavailable"), 503
         return send_file(result, mimetype='image/png')
+    except Exception:
+        logging.error("Could not generate the NBA chart")
+        return jsonify(error="NBA game data is temporarily unavailable"), 503
 
-    except Exception as e:
-        logging.error(f"Error processing request: {e}")
-        return jsonify(error="Error processing request"), 500
 
 if __name__ == '__main__':
-    port = int(os.getenv('PORT', 10000))  # Use the environment variable for Render
-    app.run(debug=True, port=port)
+    port = int(os.getenv('PORT', 10000))
+    app.run(port=port)
