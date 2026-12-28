@@ -2,7 +2,7 @@ from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import os
 import logging
-from scripts.nba_api import generate_plot, stat_rename_dict, nba_teams_colors
+from scripts.nba_api import CURRENT, SEASONS, AS_OF, generate_plot, stat_rename_dict, nba_teams_colors
 
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}})
@@ -10,7 +10,8 @@ CORS(app, resources={r"/*": {"origins": "*"}})
 
 @app.get('/health')
 def health():
-    return jsonify(status="ok")
+    return jsonify(status="ok", current_season=CURRENT, through=AS_OF,
+                   games={k: len(v) // 2 for k, v in SEASONS.items()})
 
 
 @app.post('/submit')
@@ -19,6 +20,9 @@ def submit():
     if not isinstance(payload, dict):
         return jsonify(error="A JSON object is required"), 400
 
+    season = payload.get('season', CURRENT)
+    if not isinstance(season, str) or season not in SEASONS:
+        return jsonify(error="Unknown season"), 400
     team = payload.get('team')
     stat1 = payload.get('stat1')
     stat2 = payload.get('stat2')
@@ -31,7 +35,7 @@ def submit():
         return jsonify(error="Invalid team or statistic"), 400
 
     try:
-        result = generate_plot(team, stat1, stat2)
+        result = generate_plot(team, stat1, stat2, season)
         if result is None:
             return jsonify(error="NBA game data is temporarily unavailable"), 503
         return send_file(result, mimetype='image/png')

@@ -33,7 +33,7 @@ class BackendTests(unittest.TestCase):
         response = self.client.post("/submit", json=dict(self.payload, team="LA Clippers"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, "image/png")
-        plot.assert_called_once_with("Los Angeles Clippers", "Points", "Rebounds")
+        plot.assert_called_once_with("Los Angeles Clippers", "Points", "Rebounds", "2026-27")
 
     @patch("nba_api.library.http.requests.get")
     def test_public_client_does_not_use_hardcoded_proxy(self, get):
@@ -44,6 +44,27 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(get.call_args.kwargs["proxies"])
         self.assertEqual(get.call_args.kwargs["timeout"], 15)
         get.return_value.raise_for_status.assert_called_once()
+
+    def test_season_selection(self):
+        def chart(**options):
+            r = self.client.post('/submit', json={**self.payload, **options})
+            self.assertEqual(r.status_code, 200)
+            return r.data
+        self.assertEqual(chart(), chart(season='2026-27'))
+        self.assertNotEqual(chart(), chart(season='2025-26'))
+        self.assertEqual(self.client.post('/submit', json=dict(self.payload, season=[])).status_code, 400)
+
+    def test_reject_partial_refresh(self):
+        import tempfile
+        from refresh_season import publish, OUTPUT
+        from pathlib import Path
+        import pandas as pd
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder) / 'current.csv'
+            dest.write_bytes(OUTPUT.read_bytes())
+            with self.assertRaises(ValueError):
+                publish(pd.read_csv(OUTPUT).iloc[2:], dest)
+            self.assertEqual(dest.read_bytes(), OUTPUT.read_bytes())
 
     def test_complete_snapshot(self):
         self.assertEqual(len(GAMES), 2460)
