@@ -2,11 +2,10 @@ import unittest
 from io import BytesIO
 from unittest.mock import Mock, patch
 
-import pandas as pd
+from scripts.nba_api import GAMES, nba_teams_colors, stat_rename_dict
 
 from app import app
 from nba_api.library.http import NBAHTTP
-from scripts.nba_api import generate_plot
 
 
 class BackendTests(unittest.TestCase):
@@ -46,15 +45,28 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs["timeout"], 15)
         get.return_value.raise_for_status.assert_called_once()
 
-    @patch("scripts.nba_api.leaguegamefinder.LeagueGameFinder")
-    def test_real_plot_with_mocked_game_records(self, finder):
-        home = pd.DataFrame([{"GAME_ID": "1", "PTS": 100, "WL": "W"}, {"GAME_ID": "2", "PTS": 110, "WL": "W"}])
-        away = pd.DataFrame([{"GAME_ID": "1", "REB": 45}, {"GAME_ID": "2", "REB": 40}])
-        finder.side_effect = [Mock(get_data_frames=lambda: [home]), Mock(get_data_frames=lambda: [away])]
-        result = generate_plot("Boston Celtics", "Points", "Rebounds")
-        self.assertIsNotNone(result)
-        self.assertEqual(result.read(8), b"\x89PNG\r\n\x1a\n")
+    def test_complete_snapshot(self):
+        self.assertEqual(len(GAMES), 2460)
+        self.assertEqual(GAMES.game_id.nunique(), 1230)
+        self.assertEqual(set(GAMES.team), set(nba_teams_colors))
+        self.assertTrue(GAMES.groupby('team').size().eq(82).all())
+        self.assertFalse(GAMES.PTS.eq(GAMES.PTS_opp).any())
+        for stat in stat_rename_dict.values():
+            for suffix in ('', '_opp'):
+                self.assertTrue(GAMES[stat + suffix].notna().all())
+
+    @patch('requests.sessions.Session.request', side_effect=AssertionError('Unexpected network call'))
+    def test_chart_from_snapshot(self, request):
+        for team, x, y in [('Boston Celtics', 'Points', 'Rebounds'),
+                           ('LA Clippers', '3-Point Percentage', 'Assists'),
+                           ('Dallas Mavericks', 'Points', 'Points')]:
+            response = self.client.post('/submit', json=dict(team=team, stat1=x, stat2=y))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, 'image/png')
+            self.assertTrue(response.data.startswith(b'\x89PNG\r\n\x1a\n'))
+            response.close()
+        request.assert_not_called()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()
