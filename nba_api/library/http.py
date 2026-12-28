@@ -1,6 +1,5 @@
 import os
 import json
-import random
 import requests
 import logging
 
@@ -19,11 +18,6 @@ try:
     from nba_api.library.debug.debug import DEBUG_STORAGE
 except ImportError:
     DEBUG_STORAGE = False
-
-PROXY_LIST = [
-    "http://svtjzbxz:0jyrx9wg7jt1@207.244.217.165:6712",
-]
-
 
 try:
     from nba_api.library.debug.debug import PROXY
@@ -99,16 +93,9 @@ class NBAHTTP:
         if referer:
             request_headers["Referer"] = referer
 
-        if proxy is None:
-            proxy = random.choice(PROXY_LIST)
-            print(proxy)
-
-        proxies = {
-            "http": proxy,
-            "https": proxy,
-        }
-
-        logger.info("Using updated http.py")
+        # Use a direct request by default. Any explicitly configured proxy
+        # must be supplied by the caller; never log proxy credentials.
+        proxies = {"http": proxy, "https": proxy} if proxy else None
 
 
         url = None
@@ -151,6 +138,7 @@ class NBAHTTP:
                 proxies=proxies,
                 timeout=timeout,
             )
+            response.raise_for_status()
             url = response.url
             status_code = response.status_code
             contents = response.text

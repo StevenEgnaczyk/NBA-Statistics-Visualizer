@@ -4,16 +4,11 @@ from nba_api.stats.endpoints import leaguegamefinder
 import pandas as pd
 import numpy as np
 import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import mplcursors
 from io import BytesIO
 import logging
-from requests import Session
 
-# Proxy configuration (replace with actual proxies)
-proxies = {
-    'http': '162.223.90.130:80',
-}
 
 # Dictionary for renaming stats
 stat_rename_dict = {
@@ -143,6 +138,9 @@ def quadrant_chart(team_name, x, y, xtick_labels=None, ytick_labels=None, data_l
     try:
         logging.info("Grouping data to identify duplicates and calculating win ratios")
         group_data = data.groupby(['x', 'y', 'result']).size().unstack(fill_value=0).reset_index()
+        for outcome in ('W', 'L'):
+            if outcome not in group_data:
+                group_data[outcome] = 0
         group_data['total_count'] = group_data['W'] + group_data['L']
         group_data['win_ratio'] = group_data['W'] / group_data['total_count']
     except Exception as e:
@@ -257,7 +255,7 @@ def quadrant_chart(team_name, x, y, xtick_labels=None, ytick_labels=None, data_l
         buf = BytesIO()
         plt.savefig(buf, format='png', dpi=100)
         buf.seek(0)
-        plt.close()
+        plt.close(fig)
     except Exception as e:
         logging.error(f"Error while finalizing and saving the plot: {e}")
         raise e
@@ -267,6 +265,7 @@ def quadrant_chart(team_name, x, y, xtick_labels=None, ytick_labels=None, data_l
 
 def generate_plot(nba_team, team_stat, opponent_stat):
 
+    nba_team = 'Los Angeles Clippers' if nba_team == 'LA Clippers' else nba_team
     try:
         logging.info(f"Starting plot generation for team: {nba_team}, team_stat: {team_stat}, opponent_stat: {opponent_stat}")
         
@@ -308,7 +307,7 @@ def generate_plot(nba_team, team_stat, opponent_stat):
         logging.info(f"Team stat data for {team_stat} extracted.")
 
         # Fetch game logs for the opponents using NBA API
-        OpponentTeamGames = leaguegamefinder.LeagueGameFinder(vs_team_id_nullable=team_id)
+        OpponentTeamGames = leaguegamefinder.LeagueGameFinder(vs_team_id_nullable=team_id, timeout=15)
         all_opponent_games = OpponentTeamGames.get_data_frames()[0]
         if all_opponent_games.empty:
             logging.error("Failed to fetch opponent game data.")
@@ -330,6 +329,9 @@ def generate_plot(nba_team, team_stat, opponent_stat):
 
         merged_df = pd.concat([AllGames, AllOpponentGames, WinLoss], axis=1)
         merged_df.dropna(inplace=True)
+        merged_df = merged_df[merged_df['WL'].isin(['W', 'L'])]
+        if merged_df.empty:
+            return None
         logging.info(f"Merged DataFrame shape: {merged_df.shape}")
 
         x = merged_df[AllGames.name]
@@ -346,6 +348,8 @@ def generate_plot(nba_team, team_stat, opponent_stat):
 
         return buf
 
-    except Exception as e:
-        logging.error(f"An error occurred: {e}")
+    except Exception:
+        # Do not include upstream URLs (which may contain private config)
+        # in logs or client error responses.
+        logging.error("Plot generation failed")
         return None
